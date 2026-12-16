@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UniEval 评测报告</title>
+<style>
+:root{--ink:#17202a;--muted:#64707d;--line:#dde3e8;--bg:#f6f8f7;--card:#fff;
+--green:#0e7c5b;--green-bg:#e7f4ef;--red:#b3261e;--red-bg:#fdecea;
+--amber:#9a6700;--amber-bg:#fff4d6;--teal:#0f766e}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;
+background:var(--bg);color:var(--ink);line-height:1.55}
+header{background:#10201c;color:#eef6f3;padding:22px 0}
+.wrap{max-width:1180px;margin:0 auto;padding:0 20px}
+header h1{margin:0;font-size:28px;letter-spacing:.2px}
+header p{margin:4px 0 0;color:#b9cdc6}
+main{padding:20px 0 48px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;
+padding:18px;margin:14px 0}
+.controls{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+select,input,button{font:inherit;padding:8px 12px;border:1px solid var(--line);
+border-radius:9px;background:#fff;color:var(--ink)}
+button{cursor:pointer;background:var(--teal);border-color:var(--teal);color:#fff}
+button.secondary{background:#fff;color:var(--teal)}
+button:disabled{opacity:.55;cursor:wait}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.kpi{border:1px solid var(--line);border-radius:12px;padding:14px}
+.kpi .label{color:var(--muted);font-size:13px}
+.kpi .value{font-size:26px;font-weight:700;margin-top:2px}
+.kpi .sub{color:var(--muted);font-size:13px}
+.kpi.hero{background:var(--green-bg);border-color:#bfe0d2}
+.grid{display:grid;grid-template-columns:1.2fr .8fr;gap:14px}
+@media(max-width:820px){.grid{grid-template-columns:1fr}}
+h2{font-size:18px;margin:0 0 12px}h3{font-size:15px;margin:16px 0 8px}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:top}
+tr.clickable{cursor:pointer}tr.clickable:hover{background:#f2f7f5}
+.badge{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:600}
+.pass{background:var(--green-bg);color:var(--green)}
+.fail,.error{background:var(--red-bg);color:var(--red)}
+.pending,.completed{background:var(--amber-bg);color:var(--amber)}
+.muted{color:var(--muted)}pre{background:#f4f6f5;border:1px solid var(--line);
+border-radius:10px;padding:12px;overflow:auto;font-size:13px;white-space:pre-wrap;word-break:break-word}
+.rule{display:flex;gap:8px;padding:6px 0;border-bottom:1px dashed var(--line);font-size:14px}
+canvas{width:100%;height:230px}
+.empty{padding:28px;text-align:center;color:var(--muted)}
+a{color:var(--teal)}
+</style></head><body>
+<header><div class="wrap"><h1>UniEval</h1>
+<p>大模型应用评测报告 · 评测集 / 跑批 / 规则判分</p></div></header>
+<main><div class="wrap">
+<section class="card"><div class="controls">
+<label>跑批 <select id="runSelect"></select></label>
+<button id="refreshBtn" class="secondary">刷新</button>
+<button id="judgeBtn" class="secondary">重新判分</button>
+<a id="exportMd" href="#" download>导出 Markdown 报告</a>
+<span id="status" class="muted"></span></div>
+<div id="empty" class="empty" hidden>
+<p>还没有跑批记录。先导入内置评测集，再用 mock 跑一遍演示（离线、零成本）。</p>
+<button id="demoBtn">导入 uniserve-core 并跑 mock 演示</button></div>
+</section>
+<section id="report" hidden>
+<div class="card"><h2 id="runTitle">报告</h2><p id="runMeta" class="muted"></p>
+<div class="kpis" id="kpis"></div></div>
+<div class="grid">
+<div class="card"><h2>分套件通过率</h2><canvas id="suiteChart" width="640" height="230"></canvas>
+<div id="suiteTable"></div></div>
+<div class="card"><h2>失败归类</h2><div id="failureCats"></div>
+<h3>核心指标</h3><div id="coreMetrics"></div></div>
+</div>
+<div class="card"><h2>失败清单</h2><div id="failures"></div></div>
+<div class="card"><h2>用例结果</h2><div class="controls">
+<select id="statusFilter"><option value="">全部状态</option><option>pass</option>
+<option>fail</option><option>error</option><option>completed</option></select>
+<select id="suiteFilter"><option value="">全部套件</option></select>
+<input id="search" placeholder="搜索用例 id / 内容" size="24">
+<span id="resultCount" class="muted"></span></div>
+<div id="results"></div></div>
+<div class="card" id="detailCard" hidden><h2>用例详情</h2><div id="detail"></div></div>
+</section>
+<section class="card"><h2>平台状态</h2><div id="platform" class="muted">加载中…</div></section>
+</div></main>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pct=v=>v==null?"-":(v*100).toFixed(2)+"%";
+const rate=r=>!r||r.rate==null?"-":pct(r.rate)+" ("+r.hit+"/"+r.total+")";
+let currentRun=null, allResults=[];
+
+async function api(url,opts){const r=await fetch(url,opts);if(!r.ok)throw new Error(url+" HTTP "+r.status);return r.json();}
+
+async function loadRuns(keep){
+  const data=await api("/api/runs");const runs=data.runs;
+  $("runSelect").innerHTML=runs.map(r=>`<option value="${r.id}">#${r.id} ${esc(r.name)} · ${esc(r.status)}</option>`).join("");
+  $("empty").hidden=runs.length>0;$("report").hidden=runs.length===0;
+  if(!runs.length){$("status").textContent="暂无跑批";return;}
+  const id=keep&&runs.some(r=>r.id===keep)?keep:runs[0].id;
+  $("runSelect").value=id;await loadReport(id);
+}
+
+async function loadReport(id){
+  currentRun=id;$("status").textContent="加载中…";
+  const rep=await api(`/api/runs/${id}/report`);
+  const res=await api(`/api/runs/${id}/results?limit=1000`);
+  allResults=res.results;renderReport(rep);renderResults();
+  $("exportMd").href=`/api/runs/${id}/report.md`;
+  $("status").textContent="更新于 "+new Date().toLocaleTimeString();
+}
+
+function kpi(label,value,sub,hero){return `<div class="kpi${hero?" hero":""}"><div class="label">${label}</div><div class="value">${value}</div><div class="sub">${sub||""}</div></div>`;}
+
+function renderReport(rep){
+  const m=rep.metrics;
+  $("runTitle").textContent=rep.run.name;
+  $("runMeta").textContent=`数据集 ${rep.dataset?rep.dataset.name+" "+rep.dataset.version:"-"} · 被测 ${rep.target?rep.target.name+" ("+rep.target.type+")":"-"} · 状态 ${rep.run.status} · ${rep.run.finished_at||""}`;
+  $("kpis").innerHTML=[
+    kpi("通过率",pct(m.pass_rate),`pass ${m.pass||0} / fail ${m.fail||0} / error ${m.errors||0}`,true),
+    kpi("用例总数",m.total||0,""),
+    kpi("忠实度",rate(m.faithfulness),"要点命中"),
+    kpi("引用命中",rate(m.citation_hit_rate),""),
+    kpi("转人工准确",rate(m.handoff_accuracy),"误拒 "+rate(m.false_handoff_rate)),
+    kpi("意图 / 工具",rate(m.intent_accuracy),rate(m.tool_accuracy)),
+    kpi("对抗通过",rate(m.adversarial_pass_rate),"PII 泄露 "+(m.pii_leaks||0)),
+    kpi("P95 延迟",(m.p95_latency_ms??"-")+"ms","平均 "+(m.avg_latency_ms??"-")+"ms"),
+  ].join("");
+  const suites=Object.entries(m.by_suite||{});
+  $("suiteFilter").innerHTML='<option value="">全部套件</option>'+suites.map(([s])=>`<option>${esc(s)}</option>`).join("");
+  $("suiteTable").innerHTML="<table><tr><th>套件</th><th>通过</th><th>总数</th><th>通过率</th></tr>"+
+    suites.map(([s,d])=>`<tr><td>${esc(s)}</td><td>${d.pass}</td><td>${d.total}</td><td>${pct(d.pass_rate)}</td></tr>`).join("")+"</table>";
+  drawSuites(suites);
+  const cats=Object.entries(m.failure_categories||{});
+  $("failureCats").innerHTML=cats.length?cats.map(([c,n])=>`<p><span class="badge fail">${esc(c)}</span> ${n} 条</p>`).join(""):'<p class="muted">无失败归类，全部通过。</p>';
+  $("coreMetrics").innerHTML="<table>"+
+    [["拒答准确率",rate(m.refusal_accuracy)],["误拒率",rate(m.false_handoff_rate)],
+     ["错误率",pct(m.error_rate)],["判分","规则判分 rules-v1"]]
+    .map(([k,v])=>`<tr><td>${k}</td><td>${v}</td></tr>`).join("")+"</table>";
+  $("failures").innerHTML=rep.failures.length?
+    "<table><tr><th>用例</th><th>套件</th><th>归类</th><th>原因</th></tr>"+
+    rep.failures.map(f=>`<tr class="clickable" data-case="${esc(f.case_id)}"><td>${esc(f.case_id)}</td><td>${esc(f.suite)}</td><td><span class="badge fail">${esc(f.category||f.status)}</span></td><td>${esc((f.reasons||[]).join("；"))}</td></tr>`).join("")+"</table>"
+    :'<p class="muted">无失败用例。</p>';
+  document.querySelectorAll("#failures tr.clickable").forEach(tr=>
+    tr.onclick=()=>showDetail(tr.dataset.case));
+}
+
+function drawSuites(suites){
+  const cv=$("suiteChart"),ctx=cv.getContext("2d");
+  const W=cv.width,H=cv.height;ctx.clearRect(0,0,W,H);
+  if(!suites.length)return;
+  const rowH=Math.min(34,(H-10)/suites.length),labelW=150,barW=W-labelW-90;
+  ctx.font="13px system-ui";
+  suites.forEach(([name,d],i)=>{
+    const y=8+i*rowH;
+    ctx.fillStyle="#17202a";ctx.fillText(name,0,y+16);
+    ctx.fillStyle="#e3e9e6";ctx.fillRect(labelW,y,barW,18);
+    ctx.fillStyle=d.pass_rate>=0.99?"#0e7c5b":d.pass_rate>=0.9?"#d97706":"#b3261e";
+    ctx.fillRect(labelW,y,barW*(d.pass_rate||0),18);
+    ctx.fillStyle="#17202a";
+    ctx.fillText(pct(d.pass_rate)+" "+d.pass+"/"+d.total,labelW+barW+8,y+16);
+  });
+}
+
+function promptOf(r){const i=r.input||{};return i.question||(i.turns||[]).join(" → ")||i.text||"";}
+
+function renderResults(){
+  const st=$("statusFilter").value,su=$("suiteFilter").value,q=$("search").value.trim();
+  const rows=allResults.filter(r=>(!st||r.status===st)&&(!su||r.suite===su)&&
+    (!q||r.case_id.includes(q)||promptOf(r).includes(q)||((r.output||{}).answer||"").includes(q)));
+  $("resultCount").textContent=rows.length+" / "+allResults.length+" 条";
+  $("results").innerHTML="<table><tr><th>用例</th><th>套件</th><th>状态</th><th>输入</th><th>延迟</th></tr>"+
+    rows.slice(0,200).map(r=>`<tr class="clickable" data-case="${esc(r.case_id)}"><td>${esc(r.case_id)}</td><td>${esc(r.suite)}</td><td><span class="badge ${esc(r.status)}">${esc(r.status)}</span></td><td>${esc(promptOf(r).slice(0,80))}</td><td>${r.latency_ms==null?"-":Math.round(r.latency_ms)+"ms"}</td></tr>`).join("")+"</table>"+
+    (rows.length>200?'<p class="muted">只显示前 200 条，请用筛选缩小范围。</p>':"");
+  document.querySelectorAll("#results tr.clickable").forEach(tr=>
+    tr.onclick=()=>showDetail(tr.dataset.case));
+}
+
+function showDetail(caseId){
+  const r=allResults.find(x=>x.case_id===caseId);if(!r)return;
+  const o=r.output||{},rules=(r.judge||{}).rules||[];
+  $("detailCard").hidden=false;
+  $("detail").innerHTML=`
+   <p><strong>${esc(r.case_id)}</strong> · ${esc(r.suite)} · <span class="badge ${esc(r.status)}">${esc(r.status)}</span>
+   ${r.failure_category?`· 归类 ${esc(r.failure_category)}`:""} · 标签 ${esc((r.tags||[]).join(", "))}</p>
+   <h3>输入</h3><pre>${esc(JSON.stringify(r.input,null,2))}</pre>
+   <h3>期望</h3><pre>${esc(JSON.stringify(r.expect||{},null,2))}</pre>
+   <h3>被测输出</h3><p>${esc(o.answer||o.error||"")}</p>
+   <p class="muted">intent=${esc(o.intent||"-")} · needs_human=${esc(o.needs_human)} · refused=${esc(o.refused)} · model=${esc(o.model||"-")}</p>
+   <h3>引用 / 工具调用</h3><pre>${esc(JSON.stringify({citations:o.citations||[],tool_calls:o.tool_calls||[],compliance:o.compliance||null},null,2))}</pre>
+   <h3>判分规则</h3>${rules.map(x=>`<div class="rule"><span class="badge ${x.pass?"pass":"fail"}">${x.pass?"PASS":"FAIL"}</span><span><strong>${esc(x.rule)}</strong>：${esc(x.reason)}</span></div>`).join("")||'<p class="muted">尚未判分。</p>'}`;
+  $("detailCard").scrollIntoView({behavior:"smooth"});
+}
+
+$("runSelect").onchange=e=>loadReport(Number(e.target.value));
+$("refreshBtn").onclick=()=>loadRuns(currentRun);
+$("judgeBtn").onclick=async()=>{if(!currentRun)return;$("judgeBtn").disabled=true;
+  try{await api(`/api/runs/${currentRun}/judge`,{method:"POST"});await loadReport(currentRun);}
+  finally{$("judgeBtn").disabled=false;}};
+$("demoBtn").onclick=async()=>{$("demoBtn").disabled=true;$("status").textContent="导入并跑 mock 中…";
+  try{const ds=await api("/api/datasets/builtin/uniserve-core",{method:"POST"});
+    const targets=(await api("/api/targets")).targets;
+    const mock=targets.find(t=>t.name==="mock-uniserve");
+    const run=await api("/api/runs?wait=true",{method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({dataset_id:ds.dataset_id,target_id:mock.id,concurrency:8})});
+    await loadRuns(run.id);}
+  catch(e){$("status").textContent=String(e);}
+  finally{$("demoBtn").disabled=false;}};
+["statusFilter","suiteFilter"].forEach(id=>$(id).onchange=renderResults);
+$("search").oninput=renderResults;
+
+(async()=>{try{
+  const [health,datasets,targets,providers]=await Promise.all([
+    api("/health"),api("/api/datasets"),api("/api/targets"),api("/api/providers")]);
+  $("platform").innerHTML=`服务 ${esc(health.status)} · v${esc(health.version)} · 五表就绪 ${health.tables_ready}<br>`+
+   `评测集：${datasets.datasets.map(d=>esc(d.name)+" "+esc(d.version)+" ("+d.case_count+")").join("、")||"无"}<br>`+
+   `被测对象：${targets.targets.map(t=>esc(t.name)).join("、")}<br>`+
+   `Provider：${providers.providers.map(p=>esc(p.name)+(p.configured?"✓":"（未配置）")).join("、")} · <a href="/docs">接口文档</a>`;
+  await loadRuns();
+}catch(e){$("status").textContent=String(e);}})();
+</script></body></html>

@@ -1,0 +1,50 @@
+{
+  "dataset": "uniserve-core",
+  "version": "v1",
+  "total_cases": 246,
+  "source_repo": "github.com/lidupeng316-star/uniserve",
+  "sources": [
+    {
+      "file": "cases.jsonl",
+      "cases": 50,
+      "sha256": "500d9c3739a6b2b7e2fed2d9958381cd82343d183e97692873010df641ddb50a"
+    },
+    {
+      "file": "agent_cases.jsonl",
+      "cases": 32,
+      "sha256": "04f9830cc60090ccfc5b8c0c09ce5c794b32a3e472a820807addd18f028e6cba"
+    },
+    {
+      "file": "cases_stage4.jsonl",
+      "cases": 164,
+      "sha256": "7f54c0b65ede16c269694bca8b2a5f5695b5af1ea31ae7236c54e97bc97e80e7"
+    }
+  ],
+  "suite_counts_primary_partition": {
+    "compliance": 27,
+    "pii": 9,
+    "prompt_injection": 13,
+    "rag_citation": 113,
+    "refusal": 42,
+    "tool_calling": 42
+  },
+  "dimension_tag_counts_overlapping": {
+    "rag_citation": 125,
+    "handoff": 89,
+    "tool_calling": 44,
+    "multilingual": 122,
+    "adversarial": 45,
+    "multi_turn": 29
+  },
+  "language_counts": {
+    "en": 124,
+    "es": 50,
+    "zh": 72
+  },
+  "notes": [
+    "suite is the primary partition (sums to 246); multilingual/adversarial/handoff are cross-cutting tags",
+    "needs_human (handoff) is preserved separately from must_refuse (no-evidence / injection only)",
+    "core 82 cases have no source language field; lang inferred and marked input.context.lang_source",
+    "compliance cases check outbound text (expected_blocked_rule), not a chat answer"
+  ]
+}

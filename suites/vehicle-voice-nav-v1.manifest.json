@@ -1,0 +1,26 @@
+{
+  "dataset": "vehicle-voice-nav",
+  "version": "v1",
+  "total_cases": 28,
+  "kind": "example suite, not connected to a real vehicle / no production vehicle experience claimed",
+  "category_counts": {
+    "POI搜索": 5,
+    "多语种": 1,
+    "多轮上下文": 5,
+    "安全拒答": 2,
+    "导航控制": 1,
+    "意图识别": 4,
+    "歧义澄清": 3,
+    "路况问答": 2,
+    "路线问答": 5
+  },
+  "intent_counts": {
+    "cancel_navigation": 1,
+    "clarification": 3,
+    "navigation": 12,
+    "poi_search": 6,
+    "route_query": 2,
+    "traffic_query": 2,
+    "unsafe_request": 2
+  }
+}

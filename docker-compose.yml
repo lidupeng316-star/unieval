@@ -1,0 +1,19 @@
+services:
+  unieval:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: sqlite:////app/data/unieval.db
+      # Local Ollama / UniServe on the host (Linux: host-gateway; Win/Mac built in)
+      OLLAMA_BASE_URL: http://host.docker.internal:11434/v1
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen3:8b}
+      ZHIPU_API_KEY: ${ZHIPU_API_KEY:-}
+      SILICONFLOW_API_KEY: ${SILICONFLOW_API_KEY:-}
+      DASHSCOPE_API_KEY: ${DASHSCOPE_API_KEY:-}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - unieval-data:/app/data
+volumes:
+  unieval-data:
