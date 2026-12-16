@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- UniServe profile 跑批前配置：用例 `settings_override` 需要的租户设置
+  开跑前经设置接口合并配置、跑后恢复，修复 stage4-561 配置漂移误报；
+  全量重跑 246/246（run 6，平均 563ms，P95 1437ms）
+
 ## 1.0.0 — 2026-12-16
 
 MVP 首版（D1–D7 一周内完成）：

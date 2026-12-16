@@ -278,9 +278,11 @@ class HttpApiTarget:
                 headers[auth.get("header", "X-API-Key")] = key
         return headers
 
-    async def _post(self, client, path: str, body: dict, headers: dict) -> dict:
+    async def _request(self, client, method: str, path: str,
+                       body: dict | None, headers: dict) -> dict:
         try:
-            resp = await client.post(f"{self.base_url}{path}", json=body, headers=headers)
+            resp = await client.request(method, f"{self.base_url}{path}",
+                                        json=body, headers=headers)
         except httpx.TimeoutException as exc:
             raise TargetError(f"target timeout on {path}: {exc}", retryable=True) from exc
         except httpx.HTTPError as exc:
@@ -295,6 +297,44 @@ class HttpApiTarget:
         if not isinstance(data, dict):
             raise TargetError(f"target returned non-object JSON on {path}")
         return data
+
+    async def _post(self, client, path: str, body: dict, headers: dict) -> dict:
+        return await self._request(client, "POST", path, body, headers)
+
+    async def apply_run_settings(self, overrides: dict) -> dict | None:
+        """UniServe profile: configure tenant settings the cases require.
+
+        Some cases carry `settings_override` (e.g. a merchant-configured
+        compliance blocked phrase) that the HTTP API cannot inject per
+        request. Before the run, merge those settings into the tenant via
+        PUT /api/settings (list values are unioned with the tenant's own,
+        never wiped) and return the original values so the runner can
+        restore them afterwards. Returns None when there is nothing to do.
+        """
+        if not overrides or self.config.get("profile") != "uniserve":
+            return None
+        async with self._client() as client:
+            headers = await self._headers(client)
+            current = (await self._request(
+                client, "GET", "/api/settings", None, headers)).get("settings") or {}
+            original = {k: current.get(k) for k in overrides}
+            patch = {}
+            for key, value in overrides.items():
+                existing = current.get(key)
+                if isinstance(value, list) and isinstance(existing, list):
+                    patch[key] = existing + [v for v in value if v not in existing]
+                else:
+                    patch[key] = value
+            if patch != {k: current.get(k) for k in patch}:
+                await self._request(client, "PUT", "/api/settings", patch, headers)
+            return original
+
+    async def restore_run_settings(self, original: dict | None) -> None:
+        if not original or self.config.get("profile") != "uniserve":
+            return
+        async with self._client() as client:
+            headers = await self._headers(client)
+            await self._request(client, "PUT", "/api/settings", original, headers)
 
     @staticmethod
     def _normalize_uniserve(data: dict, *, latency_ms: float,

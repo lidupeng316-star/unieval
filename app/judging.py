@@ -45,6 +45,9 @@ def judge_run(session_factory: sessionmaker, run_id: int) -> dict:
         # preserve runner duration across re-judging
         if (run.metrics_json or {}).get("duration_s") is not None:
             metrics["duration_s"] = run.metrics_json["duration_s"]
+        if (run.metrics_json or {}).get("target_settings_applied"):
+            metrics["target_settings_applied"] = \
+                run.metrics_json["target_settings_applied"]
         run.metrics_json = metrics
         if metrics["errors"] and metrics["fail"]:
             run.status = "completed_with_errors"

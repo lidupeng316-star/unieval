@@ -57,6 +57,27 @@ def create_run(session: Session, *, dataset: Dataset, target: Target,
     return run
 
 
+def collect_settings_overrides(payloads) -> dict:
+    """Merge per-case `settings_override` into one tenant-settings patch.
+
+    List values union across cases; scalar values must agree, otherwise the
+    dataset is contradictory and the run should not silently pick one.
+    """
+    merged: dict = {}
+    for payload in payloads:
+        override = (payload.get("context") or {}).get("settings_override") or {}
+        for key, value in override.items():
+            if key not in merged:
+                merged[key] = list(value) if isinstance(value, list) else value
+            elif isinstance(value, list) and isinstance(merged[key], list):
+                merged[key] += [v for v in value if v not in merged[key]]
+            elif merged[key] != value:
+                raise ValueError(
+                    f"conflicting settings_override for {key!r}: "
+                    f"{merged[key]!r} vs {value!r}")
+    return merged
+
+
 def _payload_for(result: Result) -> dict:
     inp = result.input_json or {}
     payload = {"case_id": result.case_key, "suite": result.suite,
@@ -204,12 +225,27 @@ async def execute_run(session_factory: sessionmaker, run_id: int, *,
                     row.failure_category = "timeout" if "timeout" in str(last_error).lower() else "target_error"
                 session.commit()
 
+    # Cases may require tenant settings the target API cannot inject per
+    # request (settings_override). Configure them before the run and always
+    # restore the tenant's original settings afterwards.
+    overrides = collect_settings_overrides(payloads.values())
+    original_settings = None
+    apply_settings = getattr(target, "apply_run_settings", None)
+    if overrides and apply_settings is not None:
+        original_settings = await apply_settings(overrides)
     started = time.perf_counter()
-    await asyncio.gather(*(run_one(rid) for rid in todo))
+    try:
+        await asyncio.gather(*(run_one(rid) for rid in todo))
+    finally:
+        restore_settings = getattr(target, "restore_run_settings", None)
+        if original_settings is not None and restore_settings is not None:
+            await restore_settings(original_settings)
     with session_factory() as session:
         run = session.get(Run, run_id)
         metrics = compute_metrics(session, run)
         metrics["duration_s"] = round(time.perf_counter() - started, 2)
+        if original_settings is not None:
+            metrics["target_settings_applied"] = sorted(overrides)
         run.metrics_json = metrics
         run.finished_at = _now()
         run.status = "completed_with_errors" if metrics["errors"] else "completed"
