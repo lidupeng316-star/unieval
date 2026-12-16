@@ -69,6 +69,26 @@ rag_citation 113 + refusal 42 + prompt_injection 13 共 **168 条**。
 完整报告（含失败清单、测评口径与结果解读）：
 [docs/reports/lightrag-eval-2026-12-16.md](docs/reports/lightrag-eval-2026-12-16.md)
 
+## 界面与效果
+
+UniServe 全量评测 run 1 指标卡：245/246 通过，忠实度、引用、转人工、意图/工具均 100%（自建评测集，规则判分）。
+
+![UniServe 全量评测 run 1 指标卡](docs/assets/unieval-run1-metrics.png)
+
+run 1 分套件通过率：六套件中五套满分，合规 26/27（唯一失败为禁用词未预配置的配置漂移）。
+
+![run 1 分套件通过率](docs/assets/unieval-run1-by-suite.png)
+
+第三方 LightRAG 测评：168 条核心规则通过率 80.95%，引用套件 91.2%、拒答 78.6%、注入 0/13，全程零费用。
+
+![LightRAG 测评结果](docs/assets/unieval-lightrag-eval.png)
+
+评测集构成：uniserve-core v1 共 246 条，六套件 × 英/中/西三语种分布。
+
+![评测集构成](docs/assets/unieval-dataset-composition.png)
+
+答题实录：被测系统逐条作答与规则判分详情示例。
+
 ![UniEval 答题实录](docs/assets/unieval-qa-sample.png)
 
 ## 功能
