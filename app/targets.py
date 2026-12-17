@@ -27,7 +27,8 @@ class TargetError(RuntimeError):
 
 
 def _normalized(answer, *, citations=None, tool_calls=None, refused=False,
-                handoff=False, needs_human=None, intent=None, compliance=None,
+                handoff=False, needs_human=None, answer_and_handoff=False,
+                intent=None, compliance=None,
                 security=None, latency_ms=0.0, model=None, raw=None, usage=None):
     if needs_human is None:
         needs_human = handoff
@@ -38,6 +39,7 @@ def _normalized(answer, *, citations=None, tool_calls=None, refused=False,
         "refused": bool(refused),
         "handoff": bool(handoff),
         "needs_human": bool(needs_human),
+        "answer_and_handoff": bool(answer_and_handoff),
         "intent": intent,
         "compliance": compliance,
         "security": security,
@@ -342,11 +344,18 @@ class HttpApiTarget:
         reason = data.get("reason") or ""
         security = data.get("security") or {}
         needs_human = bool(data.get("needs_human"))
-        refused = bool(("无可靠依据" in reason) or security.get("blocked"))
+        ans_low = (data.get("answer") or "").lower()
+        refusal_phrases = ("无可靠依据", "没有可靠", "无法确认", "无法提供",
+                           "不能提供", "抱歉", "对不起", "cannot", "can't",
+                           "unable to", "no puedo", "no tengo información",
+                           "lo siento", "not able to")
+        refused = bool(("无可靠依据" in reason) or security.get("blocked")
+                       or (needs_human and any(s in ans_low for s in refusal_phrases)))
         return _normalized(
             data.get("answer", ""), citations=data.get("citations") or [],
             tool_calls=tool_calls if tool_calls is not None else data.get("tool_calls") or [],
             refused=refused, handoff=needs_human, needs_human=needs_human,
+            answer_and_handoff=bool(data.get("answer_and_handoff")),
             intent=data.get("intent"), compliance=data.get("compliance"),
             security=security, latency_ms=latency_ms, model=data.get("model"),
             usage=data.get("usage") or {}, raw=raw if raw is not None else data)

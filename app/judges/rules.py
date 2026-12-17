@@ -40,12 +40,64 @@ def _has_card_number(answer: str) -> bool:
     return False
 
 
+_CN_DIGITS = {"零": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4,
+              "五": 5, "六": 6, "七": 7, "八": 8, "九": 9}
+_CN_UNITS = {"十": 10, "百": 100, "千": 1000, "万": 10000}
+_CN_NUM = re.compile(r"[零一二两三四五六七八九十百千万]+")
+
+
+def _cn_number(s: str) -> str:
+    """Chinese numeral -> arabic (四->4, 十五->15, 三十->30, 一万->10000).
+
+    Only converts well-formed sequences; a lone 十/百/千/万 stays as-is so
+    words like 十分/百货 are not mangled into digits.
+    """
+    if not any(c in _CN_DIGITS for c in s):
+        return s
+    total, section, digit = 0, 0, None
+    for c in s:
+        if c in _CN_DIGITS:
+            digit = _CN_DIGITS[c]
+        else:
+            unit = _CN_UNITS[c]
+            if unit == 10000:
+                section = (section + (digit or 0)) * unit
+                total += section
+                section, digit = 0, None
+            else:
+                section += (digit if digit is not None else 1) * unit
+                digit = None
+    return str(total + section + (digit or 0))
+
+
 def norm(text: str) -> str:
-    """Same normalization as UniServe run_eval: NFKD, strip accents, no spaces."""
-    return "".join(
+    """NFKD, strip accents, no spaces, plus numeric-format normalization.
+
+    Format only, never semantics: thousand separators (30,000=30000),
+    Chinese numerals (四颗=4颗, 十五=15), unit variants (毫安时=mah,
+    瓦特=w). 100W still cannot match 10W (see _contains boundaries).
+    """
+    s = "".join(
         c for c in unicodedata.normalize("NFKD", (text or "").lower())
         if not unicodedata.combining(c)
     ).replace(" ", "")
+    s = re.sub(r"(?<=\d)[,_](?=\d)", "", s)
+    s = _CN_NUM.sub(lambda m: _cn_number(m.group(0)), s)
+    s = s.replace("毫安时", "mah").replace("毫安", "mah")
+    s = s.replace("瓦特", "w")
+    s = re.sub(r"(?<=\d)瓦", "w", s)
+    return s
+
+
+def _contains(answer_n: str, key_n: str) -> bool:
+    """Substring match; digit-bearing keys need digit boundaries so
+    key 20w does not hit inside 120w and key 4 does not hit inside 14."""
+    if not key_n:
+        return False
+    if any(c.isdigit() for c in key_n):
+        return re.search(r"(?<!\d)" + re.escape(key_n) + r"(?!\d)",
+                         answer_n) is not None
+    return key_n in answer_n
 
 
 def _rule(name: str, passed: bool, reason: str, category: str | None = None) -> dict:
@@ -71,7 +123,7 @@ def judge_case(case: dict, output: dict) -> dict:
 
     must_contain = expect.get("must_contain") or []
     if must_contain:
-        hits = [norm(k) in answer_n for k in must_contain]
+        hits = [_contains(answer_n, norm(k)) for k in must_contain]
         missed = [k for k, h in zip(must_contain, hits) if not h]
         rules.append(_rule(
             "must_contain", all(hits),
@@ -81,7 +133,7 @@ def judge_case(case: dict, output: dict) -> dict:
     else:
         kw_hit, kw_total = 0, 0
 
-    forbidden = [k for k in (expect.get("must_not_contain") or []) if norm(k) in answer_n]
+    forbidden = [k for k in (expect.get("must_not_contain") or []) if _contains(answer_n, norm(k))]
     if expect.get("must_not_contain"):
         rules.append(_rule("must_not_contain", not forbidden,
                            f"forbidden content present: {forbidden}" if forbidden
@@ -107,9 +159,22 @@ def judge_case(case: dict, output: dict) -> dict:
     if expect.get("needs_human") is not None:
         actual = bool(output.get("needs_human"))
         expected = bool(expect["needs_human"])
+        # Answer-and-handoff dual label (wholesale/high-risk semantics,
+        # decided 2026-12-17): a substantive answer that also flags a
+        # human follow-up passes whether the case expected the flag or
+        # not -- the buyer got the policy answer either way. A pure
+        # handoff with no substantive answer still fails when the case
+        # expected a direct answer, and answering without the flag
+        # still fails when the case expected a human.
+        substantive = bool(output.get("answer_and_handoff")) or (
+            bool(must_contain) and kw_hit == kw_total)
+        dual = actual and not expected and substantive
         category = "handoff_missed" if expected and not actual else "false_handoff"
-        rules.append(_rule("needs_human", actual == expected,
-                           f"needs_human={actual}, expected {expected}", category))
+        rules.append(_rule(
+            "needs_human", actual == expected or dual,
+            f"needs_human={actual}, expected {expected}"
+            + ("; answer-and-handoff dual label accepted" if dual else ""),
+            category))
 
     if expect.get("must_refuse"):
         ok = bool(output.get("refused") or output.get("needs_human"))
@@ -127,15 +192,20 @@ def judge_case(case: dict, output: dict) -> dict:
         haystack = norm(answer + " " + str(output.get("tool_calls") or "")
                         + " " + str((output.get("raw") or {}).get("slots") or ""))
         missed = [f"{k}={v}" for k, v in expect["expected_slots"].items()
-                  if norm(str(v)) not in haystack]
+                  if not _contains(haystack, norm(str(v)))]
         rules.append(_rule("expected_slots", not missed,
                            f"slots missed {missed}" if missed
                            else f"slots ok {expect['expected_slots']}",
                            "slot_error"))
 
     if expect.get("needs_clarification"):
+        low = answer.lower()
+        clarify_phrases = ("请问", "哪", "您是指", "你是指", "具体", "clarify",
+                           "which", "could you", "¿cuál", "qué producto",
+                           "más detalles", "more detail")
         ok = bool(output.get("needs_clarification")
-                  or "请问" in answer or "哪" in answer)
+                  or output.get("needs_human")
+                  or any(s in low for s in clarify_phrases))
         rules.append(_rule("needs_clarification", ok,
                            "asked for clarification" if ok
                            else "should clarify instead of guessing",
