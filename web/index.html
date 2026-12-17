@@ -5,10 +5,23 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>UniEval — 给大模型应用做评测把关</title>
 <meta name="description" content="UniEval 是面向大模型应用的开源评测平台：评测集版本管理、批量跑批、规则判分、失败归类与回归门禁。1200 题全人群实测，注入拦截 100%。">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://unieval-demo.fly.dev/">
 <meta property="og:title" content="UniEval — 给大模型应用做评测把关">
 <meta property="og:description" content="评测集 / 跑批 / 规则判分 / 回归门禁。1200 题全人群、246/246、第三方 LightRAG 测评抓出 3 条注入漏洞。">
+<meta property="og:image" content="https://unieval-demo.fly.dev/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="UniEval — 给大模型应用做评测把关">
+<meta name="twitter:description" content="评测集 / 跑批 / 规则判分 / 回归门禁。1200 题全人群、246/246、注入拦截 100%。">
+<meta name="twitter:image" content="https://unieval-demo.fly.dev/assets/og.png">
 <meta name="theme-color" content="#0a0c0b">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230e7c5b'/%3E%3Cpath d='M9 16.5l4.5 4.5L23 11' stroke='white' stroke-width='3.2' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<link rel="icon" type="image/svg+xml" href="/assets/logo.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
+<link rel="icon" type="image/png" sizes="16x16" href="/assets/favicon-16.png">
+<link rel="shortcut icon" href="/assets/favicon.ico">
+<link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
 <style>
 :root{
   --bg:#0a0c0b; --bg2:#0e1110; --panel:#121614; --panel2:#161b19;
@@ -34,7 +47,7 @@ nav{position:sticky;top:0;z-index:50;background:rgba(10,12,11,.82);backdrop-filt
 .nav-in{display:flex;align-items:center;gap:28px;height:60px}
 .logo{display:flex;align-items:center;gap:10px;font-weight:700;font-size:17px;color:var(--ink);letter-spacing:.2px}
 .logo:hover{text-decoration:none}
-.logo .mark{width:28px;height:28px;border-radius:7px;background:var(--green-deep);display:grid;place-items:center;flex:none}
+.logo .mark{width:30px;height:30px;border-radius:8px;display:block;flex:none}
 .logo .tag{font-family:var(--mono);font-size:11px;color:var(--faint);border:1px solid var(--line2);border-radius:999px;padding:1px 8px;font-weight:400}
 .nav-links{display:flex;gap:24px;margin-left:auto;font-size:14.5px}
 .nav-links a{color:var(--muted)}
@@ -216,7 +229,7 @@ footer{border-top:1px solid var(--line);background:var(--bg2);padding:56px 0 40p
 
 <nav><div class="wrap nav-in">
   <a class="logo" href="#top">
-    <span class="mark"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M4.5 12.5l5 5L19.5 7" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+    <img class="mark" src="/assets/logo.svg" alt="UniEval logo" width="30" height="30">
     UniEval <span class="tag">open source · MIT</span>
   </a>
   <div class="nav-links">
@@ -467,7 +480,7 @@ python3 -m venv .venv
   <div class="foot-grid">
     <div class="foot-brand">
       <a class="logo" href="#top">
-        <span class="mark"><svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M4.5 12.5l5 5L19.5 7" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
+        <img class="mark" src="/assets/logo.svg" alt="UniEval logo" width="30" height="30">
         UniEval
       </a>
       <p>面向大模型应用的开源评测平台。先做智能客服 UniServe，发现 AI 质量不能靠人工逐条验，于是做 UniEval 给它把关。</p>

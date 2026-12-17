@@ -73,14 +73,25 @@ def create_app(database_url: str | None = None) -> FastAPI:
             return FileResponse(page)
         return JSONResponse({"service": "UniEval", "version": __version__, "docs": "/docs"})
 
+    _ASSET_TYPES = {".png": "image/png", ".svg": "image/svg+xml",
+                    ".ico": "image/x-icon", ".jpg": "image/jpeg"}
+
     @app.get("/assets/{name}")
     def asset(name: str):
-        if "/" in name or "\\" in name or not name.endswith(".png"):
+        suffix = Path(name).suffix.lower()
+        if "/" in name or "\\" in name or suffix not in _ASSET_TYPES:
             raise HTTPException(404, "not found")
         path = WEB_DIR / "assets" / name
         if not path.exists():
             raise HTTPException(404, "not found")
-        return FileResponse(path, media_type="image/png")
+        return FileResponse(path, media_type=_ASSET_TYPES[suffix])
+
+    @app.get("/favicon.ico")
+    def favicon():
+        path = WEB_DIR / "assets" / "favicon.ico"
+        if not path.exists():
+            raise HTTPException(404, "not found")
+        return FileResponse(path, media_type="image/x-icon")
 
     @app.get("/health")
     def health():

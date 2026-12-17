@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/assets/logo.svg" alt="UniEval logo" width="120"></p>
+
 # UniEval
 
 面向大模型应用的开源评测平台：评测集版本管理、批量跑批、规则判分、
