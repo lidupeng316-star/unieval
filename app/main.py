@@ -73,6 +73,15 @@ def create_app(database_url: str | None = None) -> FastAPI:
             return FileResponse(page)
         return JSONResponse({"service": "UniEval", "version": __version__, "docs": "/docs"})
 
+    @app.get("/assets/{name}")
+    def asset(name: str):
+        if "/" in name or "\\" in name or not name.endswith(".png"):
+            raise HTTPException(404, "not found")
+        path = WEB_DIR / "assets" / name
+        if not path.exists():
+            raise HTTPException(404, "not found")
+        return FileResponse(path, media_type="image/png")
+
     @app.get("/health")
     def health():
         tables = sorted(inspect(engine).get_table_names())
