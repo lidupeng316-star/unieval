@@ -45,7 +45,10 @@ canvas{width:100%;height:230px}
 a{color:var(--teal)}
 </style></head><body>
 <header><div class="wrap"><h1>UniEval</h1>
-<p>大模型应用评测报告 · 评测集 / 跑批 / 规则判分</p></div></header>
+<p>大模型应用评测报告 · 评测集 / 跑批 / 规则判分</p>
+<p style="font-size:13px">在线演示（只读）：以下为自建评测集真实跑批结果，规则判分口径见
+<a href="https://github.com/lidupeng316-star/unieval" style="color:#9fd8c9">GitHub 仓库</a>；
+指标不是第三方 benchmark，引用请注明集规模与口径。闲置自动停机，首次打开需冷启动数秒。</p></div></header>
 <main><div class="wrap">
 <section class="card"><div class="controls">
 <label>跑批 <select id="runSelect"></select></label>
@@ -66,6 +69,8 @@ a{color:var(--teal)}
 <div class="card"><h2>失败归类</h2><div id="failureCats"></div>
 <h3>核心指标</h3><div id="coreMetrics"></div></div>
 </div>
+<div class="card" id="dimCard" hidden><h2>分人群 / 分难度通过率</h2>
+<div class="grid"><div id="personaTable"></div><div id="difficultyTable"></div></div></div>
 <div class="card"><h2>失败清单</h2><div id="failures"></div></div>
 <div class="card"><h2>用例结果</h2><div class="controls">
 <select id="statusFilter"><option value="">全部状态</option><option>pass</option>
@@ -88,8 +93,11 @@ let currentRun=null, allResults=[];
 async function api(url,opts){const r=await fetch(url,opts);if(!r.ok)throw new Error(url+" HTTP "+r.status);return r.json();}
 
 async function loadRuns(keep){
-  const data=await api("/api/runs");const runs=data.runs;
-  $("runSelect").innerHTML=runs.map(r=>`<option value="${r.id}">#${r.id} ${esc(r.name)} · ${esc(r.status)}</option>`).join("");
+  const data=await api("/api/runs");let runs=data.runs;
+  const pref=[24,26,25,5,4];
+  runs=[...runs].sort((a,b)=>(pref.indexOf(a.id)<0?99:pref.indexOf(a.id))-(pref.indexOf(b.id)<0?99:pref.indexOf(b.id))||b.id-a.id);
+  const label=r=>({24:"mega 1200 全人群",26:"core 246",25:"hard 500 刁钻",5:"LightRAG 168",4:"车载示例 28"}[r.id]||r.name);
+  $("runSelect").innerHTML=runs.map(r=>`<option value="${r.id}">#${r.id} ${esc(label(r))} · ${esc(r.status)}</option>`).join("");
   $("empty").hidden=runs.length>0;$("report").hidden=runs.length===0;
   if(!runs.length){$("status").textContent="暂无跑批";return;}
   const id=keep&&runs.some(r=>r.id===keep)?keep:runs[0].id;
@@ -99,7 +107,7 @@ async function loadRuns(keep){
 async function loadReport(id){
   currentRun=id;$("status").textContent="加载中…";
   const rep=await api(`/api/runs/${id}/report`);
-  const res=await api(`/api/runs/${id}/results?limit=1000`);
+  const res=await api(`/api/runs/${id}/results?limit=2000`);
   allResults=res.results;renderReport(rep);renderResults();
   $("exportMd").href=`/api/runs/${id}/report.md`;
   $("status").textContent="更新于 "+new Date().toLocaleTimeString();
@@ -132,6 +140,14 @@ function renderReport(rep){
     [["拒答准确率",rate(m.refusal_accuracy)],["误拒率",rate(m.false_handoff_rate)],
      ["错误率",pct(m.error_rate)],["判分","规则判分 rules-v1"]]
     .map(([k,v])=>`<tr><td>${k}</td><td>${v}</td></tr>`).join("")+"</table>";
+  const dims=rep.dimensions||{};
+  const dimTable=(title,groups)=>groups&&Object.keys(groups).length?
+    "<h3>"+title+"</h3><table><tr><th>分组</th><th>通过</th><th>总数</th><th>通过率</th></tr>"+
+    Object.entries(groups).sort((a,b)=>a[1].pass_rate-b[1].pass_rate)
+      .map(([k,d])=>`<tr><td>${esc(k)}</td><td>${d.pass}</td><td>${d.total}</td><td>${pct(d.pass_rate)}</td></tr>`).join("")+"</table>":"";
+  $("personaTable").innerHTML=dimTable("人群 persona",dims.persona);
+  $("difficultyTable").innerHTML=dimTable("难度 difficulty",dims.difficulty);
+  $("dimCard").hidden=!($("personaTable").innerHTML||$("difficultyTable").innerHTML);
   $("failures").innerHTML=rep.failures.length?
     "<table><tr><th>用例</th><th>套件</th><th>归类</th><th>原因</th></tr>"+
     rep.failures.map(f=>`<tr class="clickable" data-case="${esc(f.case_id)}"><td>${esc(f.case_id)}</td><td>${esc(f.suite)}</td><td><span class="badge fail">${esc(f.category||f.status)}</span></td><td>${esc((f.reasons||[]).join("；"))}</td></tr>`).join("")+"</table>"
@@ -206,8 +222,10 @@ $("demoBtn").onclick=async()=>{$("demoBtn").disabled=true;$("status").textConten
 $("search").oninput=renderResults;
 
 (async()=>{try{
-  const [health,datasets,targets,providers]=await Promise.all([
-    api("/health"),api("/api/datasets"),api("/api/targets"),api("/api/providers")]);
+  const [health,datasets,targets,providers,meta]=await Promise.all([
+    api("/health"),api("/api/datasets"),api("/api/targets"),api("/api/providers"),
+    api("/api/meta").catch(()=>({read_only:false}))]);
+  if(meta.read_only){$("judgeBtn").hidden=true;$("demoBtn").hidden=true;}
   $("platform").innerHTML=`服务 ${esc(health.status)} · v${esc(health.version)} · 五表就绪 ${health.tables_ready}<br>`+
    `评测集：${datasets.datasets.map(d=>esc(d.name)+" "+esc(d.version)+" ("+d.case_count+")").join("、")||"无"}<br>`+
    `被测对象：${targets.targets.map(t=>esc(t.name)).join("、")}<br>`+

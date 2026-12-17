@@ -54,6 +54,15 @@ def create_app(database_url: str | None = None) -> FastAPI:
         yield
 
     app = FastAPI(title="UniEval", version=__version__, lifespan=lifespan)
+    read_only = settings.read_only
+
+    @app.middleware("http")
+    async def read_only_guard(request: Request, call_next):
+        if read_only and request.method not in ("GET", "HEAD", "OPTIONS"):
+            return JSONResponse(
+                {"detail": "read-only demo: write operations are disabled"},
+                status_code=403)
+        return await call_next(request)
     app.state.engine = engine
     app.state.session_factory = session_factory
 
@@ -72,6 +81,12 @@ def create_app(database_url: str | None = None) -> FastAPI:
         return {"status": "ok", "service": "UniEval", "version": __version__,
                 "database": "ok", "tables": tables,
                 "tables_ready": all(t in tables for t in EXPECTED_TABLES)}
+
+    @app.get("/api/meta")
+    def meta():
+        return {"service": "UniEval", "version": __version__,
+                "read_only": read_only,
+                "github": "https://github.com/lidupeng316-star/unieval"}
 
     @app.get("/api/providers")
     def providers():
@@ -291,7 +306,7 @@ def create_app(database_url: str | None = None) -> FastAPI:
 
     @app.get("/api/runs/{run_id}/results")
     def list_results(run_id: int, status: str | None = None, suite: str | None = None,
-                     limit: int = Query(default=100, le=1000), offset: int = 0):
+                     limit: int = Query(default=100, le=2000), offset: int = 0):
         with session_factory() as session:
             if session.get(Run, run_id) is None:
                 raise HTTPException(404, "run not found")

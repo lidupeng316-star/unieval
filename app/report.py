@@ -30,7 +30,22 @@ def build_report(session: Session, run: Run) -> dict:
             "note": case.note if case else "",
             "tags": case.tags_json if case else [],
         })
+    dimensions: dict[str, dict[str, dict]] = {}
+    for r in rows:
+        case = cases.get(r.case_id)
+        for tag in (case.tags_json if case else []) or []:
+            for prefix in ("persona:", "difficulty:"):
+                if tag.startswith(prefix):
+                    bucket = dimensions.setdefault(prefix[:-1], {}).setdefault(
+                        tag[len(prefix):], {"pass": 0, "total": 0})
+                    bucket["total"] += 1
+                    bucket["pass"] += 1 if r.status == "pass" else 0
+    for groups in dimensions.values():
+        for bucket in groups.values():
+            bucket["pass_rate"] = (bucket["pass"] / bucket["total"]
+                                   if bucket["total"] else None)
     return {
+        "dimensions": dimensions,
         "run": {"id": run.id, "name": run.name, "status": run.status,
                 "config": run.config_json or {},
                 "started_at": run.started_at.isoformat() if run.started_at else None,

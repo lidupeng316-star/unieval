@@ -6,6 +6,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY app ./app
 COPY web ./web
 COPY suites ./suites
+COPY data/demo.db ./data/demo.db
 RUN mkdir -p /app/data
 EXPOSE 8000
 HEALTHCHECK --interval=15s --timeout=5s --retries=5 \
