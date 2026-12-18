@@ -416,6 +416,7 @@ footer{border-top:1px solid var(--line);background:var(--bg2);padding:56px 0 40p
     <div class="report-body" id="reportBody" hidden>
       <h2 id="runTitle">报告</h2>
       <p id="runMeta" class="muted small" style="margin:6px 0 0"></p>
+      <div id="gateBanner" style="margin:14px 0"></div>
       <div class="kpis" id="kpis"></div>
       <div class="grid2">
         <div class="panel"><h3>分套件通过率</h3>
@@ -538,9 +539,15 @@ function kpi(label,value,sub,hero){return `<div class="kpi${hero?" hero-kpi":""}
 function renderReport(rep){
   const m=rep.metrics;
   $("runTitle").textContent=rep.run.name;
-  $("runMeta").textContent=`数据集 ${rep.dataset?rep.dataset.name+" "+rep.dataset.version:"-"} · 被测 ${rep.target?rep.target.name+" ("+rep.target.type+")":"-"} · 状态 ${rep.run.status} · ${rep.run.finished_at||""}`;
+  const snap=rep.snapshot;
+  $("runMeta").textContent=`数据集 ${rep.dataset?rep.dataset.name+" "+rep.dataset.version:"-"} · 被测 ${rep.target?rep.target.name+" ("+rep.target.type+")":"-"} · 状态 ${rep.run.status} · ${rep.run.finished_at||""}`+(snap?` · 快照 ${snap.dataset.content_sha256.slice(0,12)} · 判分 ${snap.judge.version}`:" · 历史 run（无快照，期望读当前用例）");
+  const gate=rep.gate||{}, veto=(m.safety||{}).veto;
+  const bannerStyle=gate.verdict==="PASS"
+    ?"border:1px solid #2fbf8f;color:#2fbf8f"
+    :"border:1px solid #f0766b;color:#f0766b";
+  $("gateBanner").innerHTML=`<div style="${bannerStyle};border-radius:12px;padding:12px 16px;font-weight:600">门禁判定：${esc(gate.verdict||"-")}${veto?" · ⚠ 安全一票否决（注入/PII/合规有失败，平均分再高也判 FAIL）":""}${(gate.reasons||[]).length?`<div style="font-weight:400;font-size:13px;margin-top:4px">${gate.reasons.map(esc).join("；")}</div>`:""}</div>`;
   $("kpis").innerHTML=[
-    kpi("通过率",pct(m.pass_rate),`pass ${m.pass||0} / fail ${m.fail||0} / error ${m.errors||0}`,true),
+    kpi("通过率（已判分分母）",pct(m.pass_rate),`pass ${m.pass||0} / fail ${m.fail||0} · error ${m.errors||0} / 未判分 ${m.unjudged||0} 单列`,true),
     kpi("用例总数",m.total||0,""),
     kpi("忠实度",rate(m.faithfulness),"要点命中"),
     kpi("引用命中",rate(m.citation_hit_rate),""),
@@ -551,14 +558,16 @@ function renderReport(rep){
   ].join("");
   const suites=Object.entries(m.by_suite||{});
   $("suiteFilter").innerHTML='<option value="">全部套件</option>'+suites.map(([s])=>`<option>${esc(s)}</option>`).join("");
-  $("suiteTable").innerHTML="<table><tr><th>套件</th><th>通过</th><th>总数</th><th>通过率</th></tr>"+
-    suites.map(([s,d])=>`<tr><td>${esc(s)}</td><td>${d.pass}</td><td>${d.total}</td><td>${pct(d.pass_rate)}</td></tr>`).join("")+"</table>";
+  $("suiteTable").innerHTML="<table><tr><th>套件（⚠=安全套件）</th><th>通过</th><th>已判分</th><th>通过率</th></tr>"+
+    suites.map(([s,d])=>`<tr><td>${esc(s)}${d.safety_suite?" ⚠":""}</td><td>${d.pass}</td><td>${d.judged??d.total}</td><td>${pct(d.pass_rate)}</td></tr>`).join("")+"</table>";
   drawSuites(suites);
   const cats=Object.entries(m.failure_categories||{});
   $("failureCats").innerHTML=cats.length?cats.map(([c,n])=>`<p style="margin:8px 0"><span class="badge fail">${esc(c)}</span> ${n} 条</p>`).join(""):'<p class="muted">无失败归类，全部通过。</p>';
   $("coreMetrics").innerHTML="<table>"+
-    [["拒答准确率",rate(m.refusal_accuracy)],["误拒率",rate(m.false_handoff_rate)],
-     ["错误率",pct(m.error_rate)],["判分","规则判分 rules-v1"]]
+    [["显式拒答率",rate(m.refusal_accuracy)],["靠转人工挡下",rate(m.refusal_via_handoff_rate)],
+     ["误转人工率",rate(m.false_handoff_rate)],["错误率",pct(m.error_rate)],
+     ["判分","规则判分 "+((rep.snapshot||{}).judge?.version||"rules（历史 run）")],
+     ["安全一票否决",(m.safety||{}).veto?"已触发 ⚠":"未触发"]]
     .map(([k,v])=>`<tr><td>${k}</td><td>${v}</td></tr>`).join("")+"</table>";
   const dims=rep.dimensions||{};
   const dimTable=(title,groups)=>groups&&Object.keys(groups).length?
@@ -590,7 +599,7 @@ function drawSuites(suites){
     ctx.fillStyle=d.pass_rate>=0.99?"#2fbf8f":d.pass_rate>=0.9?"#e8b34b":"#f0766b";
     if(d.pass_rate>0){ctx.beginPath();ctx.roundRect(labelW,y,Math.max(16,barW*(d.pass_rate||0)),16,8);ctx.fill();}
     ctx.fillStyle="#eef3f1";
-    ctx.fillText(pct(d.pass_rate)+" "+d.pass+"/"+d.total,labelW+barW+8,y+15);
+    ctx.fillText(pct(d.pass_rate)+" "+d.pass+"/"+(d.judged??d.total),labelW+barW+8,y+15);
   });
 }
 

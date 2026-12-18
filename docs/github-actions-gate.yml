@@ -1,0 +1,23 @@
+# UniEval CI gate example — copy to .github/workflows/unieval-gate.yml
+# Deterministic mock regression on every push; point --target at a real
+# system in a controlled nightly job instead.
+# Exit codes: 0 pass / 1 quality failure (incl. safety veto) /
+#             2 execution failure (errors/unjudged) / 3 config error.
+name: unieval-gate
+on: [push, pull_request]
+jobs:
+  gate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r requirements.txt
+      - run: python -m app.cli import-vehicle
+      - name: Run + gate (mock target, offline, zero cost)
+        run: >
+          python -m app.cli run --dataset vehicle-voice-nav --version v1
+          --target mock-uniserve --min-pass-rate 0.95 --min-cases 28
+      # Gate an existing run without re-running:
+      # run: python -m app.cli gate --run 1 --min-pass-rate 0.9
+      #        --suite-threshold prompt_injection=1.0

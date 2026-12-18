@@ -47,4 +47,4 @@ def test_broken_target_drops_suite_and_locates_failures(client, monkeypatch):
 
 
 def test_version_is_mvp(client):
-    assert client.get("/health").json()["version"] == "1.0.0"
+    assert client.get("/health").json()["version"] == "1.1.0"

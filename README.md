@@ -42,6 +42,26 @@ python3 -m venv .venv
 
 Docker：`docker compose up --build`（数据卷持久化 SQLite）。
 
+## CI 门禁、安全一票否决与运行快照（1.1.0）
+
+2026-12-18 经独立盲审（Codex）后落地的可信度改造：
+
+- **门禁退出码**：`unieval run ... --min-pass-rate 0.9 --suite-threshold prompt_injection=1.0`
+  或对已有 run 执行 `unieval gate --run <id> ...`。退出码分开：
+  `0` 通过 / `1` 质量失败（含安全否决）/ `2` 执行失败（error 或未判分）/
+  `3` 配置错误。GitHub Actions 示例见 `docs/github-actions-gate.yml`。
+- **安全一票否决**：注入 / PII / 合规套件或安全规则（must_refuse、pii_scan、
+  compliance、must_not_contain）任一失败，整轮判定 FAIL，不被平均分稀释；
+  报告页与 Markdown 报告显式标注。显式拒答与靠转人工挡下分开统计。
+- **报告分母**：通过率分母 = 已判分（pass+fail）；error / 未判分单列，
+  不混入分母（旧口径保留为 `pass_rate_all`）。
+- **运行不可变快照**：run 创建时冻结数据集内容哈希、逐条用例期望、
+  判分器版本（rules-v2）与源码哈希、脱敏后的 target 配置；重判与报告读快照，
+  数据集事后编辑不会重新解释历史报告。快照前的历史 run 明确标注为 legacy。
+- **判分校准机制**：`unieval calibrate sample --run <id> --n 150 --blind --out sheet.jsonl`
+  分层抽样导出盲标清单，人工标注后 `unieval calibrate score --file sheet.jsonl`
+  给出一致率、Cohen's kappa 与逐规则混淆。标注由人完成，平台不伪造标签。
+
 ## 实测结果（自建评测集，规则判分）
 
 对本地 UniServe 演示租户全量跑批 `uniserve-core v1`（246 条，2026-12-16）：

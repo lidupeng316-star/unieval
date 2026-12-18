@@ -7,7 +7,8 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import sessionmaker
 
-from .judges.rules import judge_case
+from .judges.rules import JUDGE_VERSION, judge_case
+from .snapshot import result_case_view
 from .models import EvalCase, Result, Run
 from .runner import compute_metrics
 
@@ -20,23 +21,31 @@ def judge_run(session_factory: sessionmaker, run_id: int) -> dict:
         rows = session.scalars(select(Result).where(
             Result.run_id == run_id).order_by(Result.id)).all()
         cases = {c.id: c for c in session.scalars(select(EvalCase).where(
-            EvalCase.dataset_id == run.dataset_id))}
+            EvalCase.dataset_id == run.dataset_id))} if run.dataset_id else {}
+        has_snapshot = bool(run.snapshot_json)
         judged = 0
         for row in rows:
             if row.status not in ("completed", "pass", "fail"):
                 continue  # error / pending stay as execution status
-            case = cases.get(row.case_id)
-            if case is None:
-                continue
+            view = result_case_view(row, cases.get(row.case_id), has_snapshot)
             verdict = judge_case(
-                {"id": case.case_key, "suite": case.suite,
-                 "input": case.input_json or {}, "expect": case.expect_json or {},
-                 "tags": case.tags_json or []},
+                {"id": view["id"], "suite": view["suite"],
+                 "input": view["input"], "expect": view["expect"],
+                 "tags": view["tags"]},
                 row.output_json or {})
             attempts = (row.judge_json or {}).get("attempts")
+            # Re-judging appends a new determination; the previous verdict
+            # is kept in history instead of being silently overwritten.
+            history = list((row.judge_json or {}).get("history") or [])
+            if (row.judge_json or {}).get("judged_at"):
+                prev = {k: v for k, v in row.judge_json.items()
+                        if k not in ("history", "attempts")}
+                history.append(prev)
             row.judge_json = {**verdict, "attempts": attempts,
                               "judged_at": datetime.now(timezone.utc).isoformat(),
-                              "judge": "rules-v1"}
+                              "judge": JUDGE_VERSION,
+                              "expect_source": view["source"],
+                              "history": history}
             row.status = "pass" if verdict["passed"] else "fail"
             row.failure_category = verdict["failure_category"]
             judged += 1
@@ -49,6 +58,7 @@ def judge_run(session_factory: sessionmaker, run_id: int) -> dict:
             metrics["target_settings_applied"] = \
                 run.metrics_json["target_settings_applied"]
         run.metrics_json = metrics
+        run.gate_json = metrics.get("gate") or {}
         if metrics["errors"] and metrics["fail"]:
             run.status = "completed_with_errors"
         elif metrics["errors"]:

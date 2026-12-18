@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
 
@@ -21,3 +21,29 @@ def make_engine(database_url: str):
 
 def make_session_factory(engine):
     return sessionmaker(bind=engine, autoflush=False, autocommit=False, future=True)
+
+
+# Columns added after 1.0.0; create_all never alters existing tables, so
+# legacy databases (incl. the shipped demo DB) get them added in place.
+_ADDED_COLUMNS = {
+    "runs": {"snapshot_json": "JSON DEFAULT '{}'"},
+    "results": {"expect_json": "JSON DEFAULT '{}'",
+                "tags_json": "JSON DEFAULT '[]'",
+                "case_note": "TEXT DEFAULT ''"},
+}
+
+
+def ensure_schema(engine) -> None:
+    """create_all + additive column migration for pre-snapshot databases."""
+    Base.metadata.create_all(engine)
+    inspector = inspect(engine)
+    tables = set(inspector.get_table_names())
+    with engine.begin() as conn:
+        for table, columns in _ADDED_COLUMNS.items():
+            if table not in tables:
+                continue
+            existing = {c["name"] for c in inspector.get_columns(table)}
+            for name, ddl in columns.items():
+                if name not in existing:
+                    conn.execute(text(
+                        f'ALTER TABLE "{table}" ADD COLUMN "{name}" {ddl}'))

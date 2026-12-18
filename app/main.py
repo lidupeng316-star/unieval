@@ -9,7 +9,7 @@ from sqlalchemy import inspect, select, text
 
 from . import __version__
 from .config import get_settings
-from .db import Base, make_engine, make_session_factory
+from .db import Base, ensure_schema, make_engine, make_session_factory
 from .datasets import (case_to_dict, export_cases, import_cases, load_builtin,
                        load_builtin_uniserve, parse_cases)
 from .models import Dataset, EvalCase, Result, Run, Target
@@ -17,6 +17,7 @@ from .providers import get_provider_configs
 from .judging import judge_run
 from .report import build_report, report_markdown
 from .runner import create_run, execute_run
+from .snapshot import result_case_view
 from .schemas import DatasetCreate, ImportRequest, InvokeRequest, RunCreate, TargetCreate
 from .targets import MockTarget, TargetError, build_target
 
@@ -44,7 +45,7 @@ def create_app(database_url: str | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        Base.metadata.create_all(engine)
+        ensure_schema(engine)
         with session_factory() as session:
             exists = session.scalar(select(Target).where(Target.name == "mock-uniserve"))
             if exists is None:
@@ -265,6 +266,7 @@ def create_app(database_url: str | None = None) -> FastAPI:
                 "dataset_id": r.dataset_id, "target_id": r.target_id,
                 "config": r.config_json or {}, "metrics": r.metrics_json or {},
                 "gate": r.gate_json or {},
+                "snapshot": r.snapshot_json or None,
                 "started_at": r.started_at.isoformat() if r.started_at else None,
                 "finished_at": r.finished_at.isoformat() if r.finished_at else None}
 
@@ -341,16 +343,17 @@ def create_app(database_url: str | None = None) -> FastAPI:
             run = session.get(Run, run_id)
             cases = {c.id: c for c in session.scalars(select(EvalCase).where(
                 EvalCase.dataset_id == run.dataset_id))} if run.dataset_id else {}
-            return {"total": total, "results": [
-                {"id": r.id, "case_id": r.case_key, "suite": r.suite,
-                 "status": r.status, "input": r.input_json or {},
-                 "output": r.output_json or {}, "judge": r.judge_json or {},
-                 "failure_category": r.failure_category,
-                 "latency_ms": r.latency_ms,
-                 "expect": (cases[r.case_id].expect_json or {}) if r.case_id in cases else {},
-                 "tags": (cases[r.case_id].tags_json or []) if r.case_id in cases else [],
-                 "note": cases[r.case_id].note if r.case_id in cases else ""}
-                for r in page]}
+            def _row(r):
+                view = result_case_view(r, cases.get(r.case_id),
+                                        bool(run.snapshot_json))
+                return {"id": r.id, "case_id": r.case_key, "suite": r.suite,
+                        "status": r.status, "input": r.input_json or {},
+                        "output": r.output_json or {}, "judge": r.judge_json or {},
+                        "failure_category": r.failure_category,
+                        "latency_ms": r.latency_ms,
+                        "expect": view["expect"], "tags": view["tags"],
+                        "note": view["note"], "expect_source": view["source"]}
+            return {"total": total, "results": [_row(r) for r in page]}
 
     @app.get("/api/runs/{run_id}/report")
     def get_report(run_id: int):
